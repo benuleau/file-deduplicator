@@ -29,11 +29,20 @@ jobs:
     - name: Test
       run: dotnet test --no-build --verbosity normal
     - name: Publish Windows
-      run: dotnet publish -c Release -r win-x64 -p PublishSingleFile=true --self-contained -p:InformationalVersion=${{ github.ref_name }}
+      run: dotnet publish -c Release -r win-x64 -p PublishSingleFile=true --self-contained -p:InformationalVersion=${{ github.ref_name }} -o dist/win-x64
     - name: Publish Linux
-      run: dotnet publish -c Release -r linux-x64 -p PublishSingleFile=true --self-contained -p:InformationalVersion=${{ github.ref_name }}
+      run: dotnet publish -c Release -r linux-x64 -p PublishSingleFile=true --self-contained -p:InformationalVersion=${{ github.ref_name }} -o dist/linux-x64
     - name: Upload build artifacts
       uses: actions/upload-artifact@v4
       with:
         name: file-deduplicator
         path: dist/
+    - name: Create GitHub Release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release create "${{ github.ref_name }}" \
+          "dist/win-x64/file-deduplicator.exe" \
+          "dist/linux-x64/file-deduplicator" \
+          --title "${{ github.ref_name }}" \
+          --generate-notes
