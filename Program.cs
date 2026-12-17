@@ -1,4 +1,5 @@
 ﻿using System.Reflection;
+using file_deduplicator.Services;
 using Spectre.Console;
 
 AnsiConsole.MarkupLineInterpolated($"[blue]File Deduplicator[/]");
@@ -38,48 +39,92 @@ if (directory.EndsWith(':'))
 }
 
 AnsiConsole.MarkupLineInterpolated($"[green]Searching[/] {directory}");
+AnsiConsole.Status().Spinner(Spinner.Known.Aesthetic);
 
-var stopwatch = new System.Diagnostics.Stopwatch();
-stopwatch.Start();
+const string includeInaccessibleOption = "List inaccessible paths with output?";
+const string includeHiddenOption = "Include hidden files?";
+const string includeSystemOption = "Include system files?";
 
-var files = Directory.GetFiles(
-    path: directory,
-    searchPattern: "*",
-    enumerationOptions: new EnumerationOptions()
-    {
-        RecurseSubdirectories = true,
-        IgnoreInaccessible = true,
-    });
+var specialInclusionsSelections = AnsiConsole.Prompt(
+    new MultiSelectionPrompt<string>()
+        .Title("Please select search parameters:")
+        .AddChoices(includeInaccessibleOption)
+        .AddChoiceGroup("Special file inclusions", [includeHiddenOption, includeSystemOption])
+        .NotRequired()
+);
 
-var extensions = files
-    .Select(f => Path.GetExtension(f))
-    .GroupBy(e => e)
-    .OrderByDescending(g => g.Count())
-    .Select(g => new { Extension = g.First(), Count = g.Count() });
+var extensionEnumerator = new ExtensionEnumerator();
+var extensionEnumerationResult = ExtensionEnumerator.GetExtensions(
+    rootPath: directory,
+    listInaccessible: specialInclusionsSelections.Any(s => s.Equals(includeInaccessibleOption)),
+    includeHidden: specialInclusionsSelections.Any(s => s.Equals(includeHiddenOption)),
+    includeSystem: specialInclusionsSelections.Any(s => s.Equals(includeSystemOption))
+);
 
-var table = new Table()
-    .AddColumns("Extension", "Count")
-    .RoundedBorder()
-    .BorderColor(Color.Grey)
-    .Title("[green]Distinct File Extensions[/]");
+// var files = Directory.GetFiles(
+//     path: directory,
+//     searchPattern: "*",
+//     enumerationOptions: new EnumerationOptions()
+//     {
+//         RecurseSubdirectories = true,
+//         IgnoreInaccessible = true,
+//     });
 
-foreach (var extension in extensions)
+// var extensions = files
+//     .Select(f => Path.GetExtension(f))
+//     .GroupBy(e => e)
+//     .OrderByDescending(g => g.Count())
+//     .Select(g => new { Extension = g.First(), Count = g.Count() });
+
+if (extensionEnumerationResult.Extensions.Any())
 {
-    table.AddRow(
-        string.IsNullOrEmpty(extension.Extension) ? "(no extension)" : extension.Extension,
-        extension.Count.ToString("n0"));
-}
+    var table = new Table()
+        .AddColumns("Extension", "Count")
+        .RoundedBorder()
+        .BorderColor(Color.Grey)
+        .Title("[green]Distinct File Extensions[/]");
 
-AnsiConsole.Write(table);
+    foreach (var extension in extensionEnumerationResult.Extensions)
+    {
+        table.AddRow(
+            string.IsNullOrEmpty(extension.Name) ? "(empty)" : extension.Name,
+            extension.Count.ToString("n0"));
+    }
+
+    AnsiConsole.Write(table);
+}
+else
+{
+    AnsiConsole.WriteLine("No extensions loaded.");
+}
 
 AnsiConsole.WriteLine();
 
-stopwatch.Stop();
-var searchTime = stopwatch.ElapsedMilliseconds > 10_000
-    ? stopwatch.ElapsedMilliseconds / 1000
-    : stopwatch.ElapsedMilliseconds;
-var searchTimeUnit = stopwatch.ElapsedMilliseconds > 10_000
+if (extensionEnumerationResult.InaccessiblePaths.Any())
+{
+    var table = new Table()
+        .AddColumns("Path", "Reason")
+        .RoundedBorder()
+        .BorderColor(Color.Grey)
+        .Title("[red]Inaccessible paths[/]");
+
+    foreach (var inaccessiblePath in extensionEnumerationResult.InaccessiblePaths)
+    {
+        table.AddRow(
+            inaccessiblePath.Path,
+            inaccessiblePath.Reason
+        );
+    }
+
+    AnsiConsole.Write(table);
+    AnsiConsole.WriteLine();
+}
+
+var searchTime = extensionEnumerationResult.SearchDuration > 10_000
+    ? extensionEnumerationResult.SearchDuration / 1000
+    : extensionEnumerationResult.SearchDuration;
+var searchTimeUnit = extensionEnumerationResult.SearchDuration > 10_000
     ? "s"
     : "ms";
 
-AnsiConsole.MarkupLineInterpolated($"[grey]Loaded {extensions.Count()} extensions in {searchTime}{searchTimeUnit}[/]");
+AnsiConsole.MarkupLineInterpolated($"[grey]Loaded {extensionEnumerationResult.Extensions.Count()} extensions in {searchTime}{searchTimeUnit}[/]");
